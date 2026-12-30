@@ -11,19 +11,36 @@ use validator::Validate;
 
 use crate::auth::middleware::AuthenticatedUser;
 use crate::orders::{
-    CreateOrderRequest, OrderError, OrderResponse, OrderStatus, PaymentStatus,
+    CreateOrderRequest, OrderError, OrderResponse, OrderStatus,
     UpdatePaymentRequest, UpdateStatusRequest,
 };
+use crate::pagination::PaginationQuery;
 
 /// Query parameters for order history
 #[derive(Debug, Deserialize)]
 pub struct OrderHistoryQuery {
     /// Optional status filter
     pub status: Option<OrderStatus>,
+    /// Optional page number (1-indexed)
+    pub page: Option<u32>,
+    /// Optional items per page (1-100)
+    pub limit: Option<u32>,
 }
 
 /// Handler for POST /api/orders
 /// Creates a new order for the authenticated user
+#[utoipa::path(
+    post,
+    path = "/api/orders",
+    request_body = CreateOrderRequest,
+    responses(
+        (status = 201, description = "Order created", body = OrderResponse),
+        (status = 400, description = "Validation error"),
+        (status = 401, description = "Unauthorized")
+    ),
+    tag = "orders",
+    security(("bearer_auth" = []))
+)]
 pub async fn create_order_handler(
     State(state): State<crate::AppState>,
     user: AuthenticatedUser,
@@ -62,22 +79,57 @@ pub async fn create_order_handler(
 
 /// Handler for GET /api/orders
 /// Retrieves order history for the authenticated user
+#[utoipa::path(
+    get,
+    path = "/api/orders",
+    params(
+        ("status" = Option<OrderStatus>, Query, description = "Optional order status filter"),
+        ("page" = Option<u32>, Query, description = "Page number (1-indexed)"),
+        ("limit" = Option<u32>, Query, description = "Items per page (1-100)")
+    ),
+    responses(
+        (status = 200, description = "User orders", body = Vec<OrderResponse>),
+        (status = 401, description = "Unauthorized")
+    ),
+    tag = "orders",
+    security(("bearer_auth" = []))
+)]
 pub async fn get_order_history_handler(
     State(state): State<crate::AppState>,
     user: AuthenticatedUser,
     Query(query): Query<OrderHistoryQuery>,
 ) -> Result<Json<Vec<OrderResponse>>, OrderError> {
+    let pagination = PaginationQuery {
+        page: query.page.unwrap_or(1),
+        limit: query.limit.unwrap_or(50),
+    };
+    pagination
+        .validate()
+        .map_err(|e| OrderError::ValidationError(e.to_string()))?;
+
     // Get user orders with optional status filter
     let orders = state
         .order_service
         .get_user_orders(user.user_id, query.status)
         .await?;
 
-    Ok(Json(orders))
+    Ok(Json(pagination.slice(orders)))
 }
 
 /// Handler for GET /api/orders/{order_id}
 /// Retrieves a specific order by ID
+#[utoipa::path(
+    get,
+    path = "/api/orders/{order_id}",
+    params(("order_id" = Uuid, Path, description = "Order UUID")),
+    responses(
+        (status = 200, description = "Order details", body = OrderResponse),
+        (status = 401, description = "Unauthorized"),
+        (status = 404, description = "Order not found")
+    ),
+    tag = "orders",
+    security(("bearer_auth" = []))
+)]
 pub async fn get_order_by_id_handler(
     State(state): State<crate::AppState>,
     user: AuthenticatedUser,
@@ -93,10 +145,24 @@ pub async fn get_order_by_id_handler(
 }
 
 /// Handler for PATCH /api/orders/{order_id}/status
-/// Updates the status of an order (Admin/Staff only)
+/// Updates the status of an order (Admin only — enforced by RequireRole::admin() on admin_routes)
+#[utoipa::path(
+    patch,
+    path = "/api/orders/{order_id}/status",
+    params(("order_id" = Uuid, Path, description = "Order UUID")),
+    request_body = UpdateStatusRequest,
+    responses(
+        (status = 200, description = "Order status updated", body = OrderResponse),
+        (status = 400, description = "Invalid status transition"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Admin required")
+    ),
+    tag = "orders",
+    security(("bearer_auth" = []))
+)]
 pub async fn update_order_status_handler(
     State(state): State<crate::AppState>,
-    _user: AuthenticatedUser, // TODO: Add role check for admin/staff
+    _user: AuthenticatedUser,
     Path(order_id): Path<Uuid>,
     Json(request): Json<UpdateStatusRequest>,
 ) -> Result<Json<OrderResponse>, OrderError> {
@@ -132,10 +198,24 @@ pub async fn update_order_status_handler(
 }
 
 /// Handler for PATCH /api/orders/{order_id}/payment
-/// Updates the payment status of an order (Admin/Staff only)
+/// Updates the payment status of an order (Admin only — enforced by RequireRole::admin() on admin_routes)
+#[utoipa::path(
+    patch,
+    path = "/api/orders/{order_id}/payment",
+    params(("order_id" = Uuid, Path, description = "Order UUID")),
+    request_body = UpdatePaymentRequest,
+    responses(
+        (status = 200, description = "Payment status updated", body = OrderResponse),
+        (status = 400, description = "Validation error"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Admin required")
+    ),
+    tag = "orders",
+    security(("bearer_auth" = []))
+)]
 pub async fn update_payment_status_handler(
     State(state): State<crate::AppState>,
-    _user: AuthenticatedUser, // TODO: Add role check for admin/staff
+    _user: AuthenticatedUser,
     Path(order_id): Path<Uuid>,
     Json(request): Json<UpdatePaymentRequest>,
 ) -> Result<Json<OrderResponse>, OrderError> {

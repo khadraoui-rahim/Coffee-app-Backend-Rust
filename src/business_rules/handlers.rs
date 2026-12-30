@@ -5,61 +5,42 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use serde::{Deserialize, Serialize};
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use serde::Deserialize;
+use serde_json::json;
+use uuid::Uuid;
 use validator::Validate;
 
 use crate::auth::middleware::AuthenticatedUser;
 use crate::business_rules::{
-    AvailabilityStatus, BusinessRulesError, CombinationStrategy, DiscountType, LoyaltyConfig,
-    PricingRuleType, TimeRange,
+    AvailabilityStatus, BusinessRulesError, CoffeeAvailability, DiscountType, LoyaltyConfig,
+    PricingRule, PricingRuleType, TimeRange,
 };
 
 /// Request DTO for updating coffee availability
 #[derive(Debug, Deserialize, Validate)]
 pub struct UpdateAvailabilityRequest {
-    pub status: AvailabilityStatus,
-    pub available_from: Option<chrono::NaiveTime>,
-    pub available_until: Option<chrono::NaiveTime>,
-}
-
-/// Response DTO for coffee availability
-#[derive(Debug, Serialize)]
-pub struct AvailabilityResponse {
     pub coffee_id: i32,
     pub status: AvailabilityStatus,
-    pub available_from: Option<chrono::NaiveTime>,
-    pub available_until: Option<chrono::NaiveTime>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    pub reason: Option<String>,
+    pub available_from: Option<DateTime<Utc>>,
+    pub available_until: Option<DateTime<Utc>>,
 }
 
-/// Request DTO for creating a pricing rule
+/// Request DTO for creating/updating a pricing rule
 #[derive(Debug, Deserialize, Validate)]
 pub struct CreatePricingRuleRequest {
     pub rule_type: PricingRuleType,
-    pub description: String,
+    pub description: Option<String>,
     pub discount_type: DiscountType,
-    pub discount_value: rust_decimal::Decimal,
+    pub discount_value: Decimal,
     pub priority: i32,
-    pub valid_from: Option<chrono::DateTime<chrono::Utc>>,
-    pub valid_until: Option<chrono::DateTime<chrono::Utc>>,
+    pub valid_from: Option<DateTime<Utc>>,
+    pub valid_until: Option<DateTime<Utc>>,
     pub coffee_ids: Option<Vec<i32>>,
     pub time_ranges: Option<Vec<TimeRange>>,
-    pub min_quantity: Option<i32>,
-}
-
-/// Response DTO for pricing rule
-#[derive(Debug, Serialize)]
-pub struct PricingRuleResponse {
-    pub id: i32,
-    pub rule_type: PricingRuleType,
-    pub description: String,
-    pub discount_type: DiscountType,
-    pub discount_value: rust_decimal::Decimal,
-    pub priority: i32,
-    pub is_active: bool,
-    pub valid_from: Option<chrono::DateTime<chrono::Utc>>,
-    pub valid_until: Option<chrono::DateTime<chrono::Utc>>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub min_quantity: Option<u32>,
 }
 
 /// Request DTO for updating loyalty configuration
@@ -79,100 +60,237 @@ pub struct UpdatePrepTimeRequest {
     pub per_additional_item: i32,
 }
 
-/// Handler for POST /api/business-rules/availability
-/// Updates coffee availability status (Admin only)
+fn build_rule_config_json(req: &CreatePricingRuleRequest) -> serde_json::Value {
+    match req.rule_type {
+        PricingRuleType::TimeBased => json!({
+            "time_ranges": req.time_ranges.clone().unwrap_or_default(),
+            "discount_type": req.discount_type,
+            "discount_value": req.discount_value,
+            "description": req.description,
+        }),
+        PricingRuleType::QuantityBased => json!({
+            "min_quantity": req.min_quantity.unwrap_or(1),
+            "discount_type": req.discount_type,
+            "discount_value": req.discount_value,
+            "description": req.description,
+        }),
+        PricingRuleType::Promotional => json!({
+            "discount_type": req.discount_type,
+            "discount_value": req.discount_value,
+            "description": req.description,
+        }),
+    }
+}
+
+/// Handler for POST /api/business-rules/availability (Admin only)
 pub async fn update_availability_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
     Json(request): Json<UpdateAvailabilityRequest>,
-) -> Result<(StatusCode, Json<AvailabilityResponse>), BusinessRulesError> {
+) -> Result<(StatusCode, Json<CoffeeAvailability>), BusinessRulesError> {
     request.validate()?;
-    
-    // Implementation will be added when integrating with the business rules engine
-    todo!("Implement availability update")
+    let store = state.business_rules_engine.config_store();
+    let saved = sqlx::query_as::<_, CoffeeAvailability>(
+        r#"
+        INSERT INTO coffee_availability (coffee_id, status, reason, available_from, available_until, updated_at)
+        VALUES ($1, $2, $3, $4, $5, NOW())
+        ON CONFLICT (coffee_id)
+        DO UPDATE SET
+            status = $2,
+            reason = $3,
+            available_from = $4,
+            available_until = $5,
+            updated_at = NOW()
+        RETURNING coffee_id, status, reason, available_from, available_until, updated_at
+        "#,
+    )
+    .bind(request.coffee_id)
+    .bind(request.status)
+    .bind(request.reason)
+    .bind(request.available_from)
+    .bind(request.available_until)
+    .fetch_one(store.pool())
+    .await?;
+
+    store.invalidate_cache("availability").await;
+    Ok((StatusCode::OK, Json(saved)))
 }
 
 /// Handler for GET /api/business-rules/availability/:coffee_id
-/// Gets availability status for a specific coffee
 pub async fn get_availability_handler(
     State(state): State<crate::AppState>,
     Path(coffee_id): Path<i32>,
-) -> Result<Json<AvailabilityResponse>, BusinessRulesError> {
-    // Implementation will be added when integrating with the business rules engine
-    todo!("Implement get availability")
+) -> Result<Json<CoffeeAvailability>, BusinessRulesError> {
+    let rules = state
+        .business_rules_engine
+        .config_store()
+        .get_availability_rules()
+        .await?;
+    let availability = rules.get(&coffee_id).cloned().unwrap_or(CoffeeAvailability {
+        coffee_id,
+        status: AvailabilityStatus::Available,
+        reason: None,
+        available_from: None,
+        available_until: None,
+        updated_at: Utc::now(),
+    });
+    Ok(Json(availability))
 }
 
-/// Handler for POST /api/business-rules/pricing
-/// Creates a new pricing rule (Admin only)
+/// Handler for POST /api/business-rules/pricing (Admin only)
 pub async fn create_pricing_rule_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
     Json(request): Json<CreatePricingRuleRequest>,
-) -> Result<(StatusCode, Json<PricingRuleResponse>), BusinessRulesError> {
+) -> Result<(StatusCode, Json<PricingRule>), BusinessRulesError> {
     request.validate()?;
-    
-    // Implementation will be added when integrating with the business rules engine
-    todo!("Implement create pricing rule")
+    let store = state.business_rules_engine.config_store();
+    let rule_config = build_rule_config_json(&request);
+    let valid_from = request.valid_from.unwrap_or_else(Utc::now);
+
+    let rule = sqlx::query_as::<_, PricingRule>(
+        r#"
+        INSERT INTO pricing_rules (rule_type, priority, rule_config, coffee_ids, is_active, valid_from, valid_until)
+        VALUES ($1, $2, $3, $4, true, $5, $6)
+        RETURNING rule_id, rule_type, priority, rule_config, coffee_ids, is_active, valid_from, valid_until
+        "#,
+    )
+    .bind(request.rule_type)
+    .bind(request.priority)
+    .bind(rule_config)
+    .bind(request.coffee_ids)
+    .bind(valid_from)
+    .bind(request.valid_until)
+    .fetch_one(store.pool())
+    .await?;
+
+    store.invalidate_cache("pricing").await;
+    Ok((StatusCode::CREATED, Json(rule)))
 }
 
-/// Handler for PUT /api/business-rules/pricing/:rule_id
-/// Updates an existing pricing rule (Admin only)
+/// Handler for PUT /api/business-rules/pricing/:rule_id (Admin only)
 pub async fn update_pricing_rule_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
-    Path(rule_id): Path<i32>,
+    Path(rule_id): Path<Uuid>,
     Json(request): Json<CreatePricingRuleRequest>,
-) -> Result<Json<PricingRuleResponse>, BusinessRulesError> {
+) -> Result<Json<PricingRule>, BusinessRulesError> {
     request.validate()?;
-    
-    // Implementation will be added when integrating with the business rules engine
-    todo!("Implement update pricing rule")
+    let store = state.business_rules_engine.config_store();
+    let rule_config = build_rule_config_json(&request);
+    let valid_from = request.valid_from.unwrap_or_else(Utc::now);
+
+    let rule = sqlx::query_as::<_, PricingRule>(
+        r#"
+        UPDATE pricing_rules
+        SET rule_type = $1,
+            priority = $2,
+            rule_config = $3,
+            coffee_ids = $4,
+            valid_from = $5,
+            valid_until = $6,
+            updated_at = NOW()
+        WHERE rule_id = $7
+        RETURNING rule_id, rule_type, priority, rule_config, coffee_ids, is_active, valid_from, valid_until
+        "#,
+    )
+    .bind(request.rule_type)
+    .bind(request.priority)
+    .bind(rule_config)
+    .bind(request.coffee_ids)
+    .bind(valid_from)
+    .bind(request.valid_until)
+    .bind(rule_id)
+    .fetch_optional(store.pool())
+    .await?
+    .ok_or_else(|| BusinessRulesError::ConfigurationNotFound(format!("pricing_rule {}", rule_id)))?;
+
+    store.invalidate_cache("pricing").await;
+    Ok(Json(rule))
 }
 
-/// Handler for DELETE /api/business-rules/pricing/:rule_id
-/// Deactivates a pricing rule (Admin only)
+/// Handler for DELETE /api/business-rules/pricing/:rule_id (Admin only)
 pub async fn delete_pricing_rule_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
-    Path(rule_id): Path<i32>,
+    Path(rule_id): Path<Uuid>,
 ) -> Result<StatusCode, BusinessRulesError> {
-    // Implementation will be added when integrating with the business rules engine
-    todo!("Implement delete pricing rule")
+    let store = state.business_rules_engine.config_store();
+    let result = sqlx::query(
+        "UPDATE pricing_rules SET is_active = false, updated_at = NOW() WHERE rule_id = $1",
+    )
+    .bind(rule_id)
+    .execute(store.pool())
+    .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(BusinessRulesError::ConfigurationNotFound(format!(
+            "pricing_rule {}",
+            rule_id
+        )));
+    }
+    store.invalidate_cache("pricing").await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Handler for GET /api/business-rules/pricing
-/// Lists all active pricing rules
 pub async fn list_pricing_rules_handler(
     State(state): State<crate::AppState>,
-) -> Result<Json<Vec<PricingRuleResponse>>, BusinessRulesError> {
-    // Implementation will be added when integrating with the business rules engine
-    todo!("Implement list pricing rules")
+) -> Result<Json<Vec<PricingRule>>, BusinessRulesError> {
+    let rules = state
+        .business_rules_engine
+        .config_store()
+        .get_pricing_rules()
+        .await?;
+    Ok(Json(rules))
 }
 
-/// Handler for PUT /api/business-rules/loyalty-config
-/// Updates loyalty configuration (Admin only)
+/// Handler for PUT /api/business-rules/loyalty-config (Admin only)
 pub async fn update_loyalty_config_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
     Json(request): Json<UpdateLoyaltyConfigRequest>,
 ) -> Result<Json<LoyaltyConfig>, BusinessRulesError> {
     request.validate()?;
-    
-    // Implementation will be added when integrating with the business rules engine
-    todo!("Implement update loyalty config")
+    let store = state.business_rules_engine.config_store();
+    let points_per_dollar = Decimal::try_from(request.points_per_dollar)
+        .map_err(|e| BusinessRulesError::InvalidConfiguration(e.to_string()))?;
+    let multipliers = request.bonus_multipliers.unwrap_or_else(|| json!({}));
+
+    sqlx::query(
+        r#"
+        INSERT INTO loyalty_config (config_id, points_per_dollar, bonus_multipliers, updated_at)
+        VALUES (1, $1, $2, NOW())
+        ON CONFLICT (config_id)
+        DO UPDATE SET
+            points_per_dollar = $1,
+            bonus_multipliers = $2,
+            updated_at = NOW()
+        "#,
+    )
+    .bind(points_per_dollar)
+    .bind(multipliers)
+    .execute(store.pool())
+    .await?;
+
+    store.invalidate_cache("loyalty").await;
+    let updated = store.get_loyalty_config().await?;
+    Ok(Json(updated))
 }
 
 /// Handler for GET /api/business-rules/loyalty-config
-/// Gets current loyalty configuration
 pub async fn get_loyalty_config_handler(
     State(state): State<crate::AppState>,
 ) -> Result<Json<LoyaltyConfig>, BusinessRulesError> {
-    // Implementation will be added when integrating with the business rules engine
-    todo!("Implement get loyalty config")
+    let config = state
+        .business_rules_engine
+        .config_store()
+        .get_loyalty_config()
+        .await?;
+    Ok(Json(config))
 }
 
-/// Handler for PUT /api/business-rules/prep-time/:coffee_id
-/// Updates prep time configuration for a coffee (Admin only)
+/// Handler for PUT /api/business-rules/prep-time/:coffee_id (Admin only)
 pub async fn update_prep_time_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
@@ -180,19 +298,35 @@ pub async fn update_prep_time_handler(
     Json(request): Json<UpdatePrepTimeRequest>,
 ) -> Result<StatusCode, BusinessRulesError> {
     request.validate()?;
-    
-    // Implementation will be added when integrating with the business rules engine
-    todo!("Implement update prep time")
+    let store = state.business_rules_engine.config_store();
+    sqlx::query(
+        r#"
+        INSERT INTO prep_time_config (coffee_id, base_minutes, per_additional_item, updated_at)
+        VALUES ($1, $2, $3, NOW())
+        ON CONFLICT (coffee_id)
+        DO UPDATE SET
+            base_minutes = $2,
+            per_additional_item = $3,
+            updated_at = NOW()
+        "#,
+    )
+    .bind(coffee_id)
+    .bind(request.base_minutes)
+    .bind(request.per_additional_item)
+    .execute(store.pool())
+    .await?;
+
+    store.invalidate_cache("prep_time").await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
-/// Handler for GET /api/business-rules/metrics
-/// Gets performance metrics for the business rules system
+/// Handler for GET /api/business-rules/metrics (Admin only)
 pub async fn get_metrics_handler(
     State(state): State<crate::AppState>,
 ) -> Result<Json<serde_json::Value>, BusinessRulesError> {
     let summary = state.business_rules_engine.metrics().summary();
-    
-    Ok(Json(serde_json::json!({
+
+    Ok(Json(json!({
         "cache": {
             "hit_rate": format!("{:.1}%", summary.cache_hit_rate * 100.0),
             "hits": summary.cache_hits,

@@ -119,6 +119,11 @@ impl BusinessRulesEngine {
     pub fn metrics(&self) -> &PerformanceMetrics {
         &self.metrics
     }
+
+    /// Access the underlying configuration store
+    pub fn config_store(&self) -> &RuleConfigurationStore {
+        &self.config_store
+    }
     
     /// Warm up the cache by loading all configurations
     /// 

@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
+use utoipa::ToSchema;
 use validator::Validate;
 
 /// Domain model representing a review in the database
@@ -16,7 +17,7 @@ pub struct Review {
 }
 
 /// Request DTO for creating a new review
-#[derive(Debug, Deserialize, Validate, Clone)]
+#[derive(Debug, Deserialize, Validate, Clone, ToSchema)]
 pub struct CreateReviewRequest {
     pub coffee_id: i32,
     #[validate(range(min = 1, max = 5, message = "Rating must be between 1 and 5"))]
@@ -26,7 +27,7 @@ pub struct CreateReviewRequest {
 }
 
 /// Request DTO for updating an existing review
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct UpdateReviewRequest {
     #[validate(range(min = 1, max = 5, message = "Rating must be between 1 and 5"))]
     pub rating: Option<i16>,
@@ -35,7 +36,7 @@ pub struct UpdateReviewRequest {
 }
 
 /// Response DTO for API responses
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct ReviewResponse {
     pub id: i32,
     pub user_id: i32,

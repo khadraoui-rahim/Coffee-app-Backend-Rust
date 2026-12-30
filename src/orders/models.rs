@@ -2,12 +2,13 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
+use utoipa::ToSchema;
 use uuid::Uuid;
 use validator::Validate;
 
 /// Order status enum representing the lifecycle of an order
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "text", rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "varchar", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
 pub enum OrderStatus {
     Pending,
@@ -58,8 +59,8 @@ impl std::fmt::Display for OrderStatus {
 }
 
 /// Payment status enum representing the payment state of an order
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "text", rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[sqlx(type_name = "varchar", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
 pub enum PaymentStatus {
     Unpaid,
@@ -124,7 +125,7 @@ pub struct OrderItem {
 }
 
 /// Request DTO for creating an order item
-#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
 pub struct OrderItemRequest {
     pub coffee_item_id: i32,
     #[validate(range(min = 1, message = "Quantity must be at least 1"))]
@@ -132,31 +133,32 @@ pub struct OrderItemRequest {
 }
 
 /// Request DTO for creating a new order
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct CreateOrderRequest {
     #[validate(length(min = 1, message = "Order must contain at least one item"))]
     pub items: Vec<OrderItemRequest>,
 }
 
 /// Request DTO for updating order status
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct UpdateStatusRequest {
     pub status: OrderStatus,
 }
 
 /// Request DTO for updating payment status
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct UpdatePaymentRequest {
     pub payment_status: PaymentStatus,
 }
 
 /// Response DTO for order with items
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct OrderResponse {
     pub id: Uuid,
     pub user_id: i32,
     pub status: OrderStatus,
     pub payment_status: PaymentStatus,
+    #[schema(value_type = String, example = "12.50")]
     pub total_price: Decimal,
     pub items: Vec<OrderItemResponse>,
     pub created_at: DateTime<Utc>,
@@ -164,12 +166,14 @@ pub struct OrderResponse {
 }
 
 /// Response DTO for order item
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct OrderItemResponse {
     pub id: i32,
     pub coffee_item_id: i32,
     pub quantity: i32,
+    #[schema(value_type = String, example = "4.50")]
     pub price_snapshot: Decimal,
+    #[schema(value_type = String, example = "9.00")]
     pub subtotal: Decimal,
 }
 

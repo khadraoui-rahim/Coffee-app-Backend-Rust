@@ -9,7 +9,6 @@ pub mod orders;
 pub mod business_rules;
 pub mod analytics;
 pub mod config;
-pub mod cache;
 pub mod pagination;
 
 use axum::{
@@ -43,6 +42,15 @@ use std::sync::Arc;
         auth::handlers::login_handler,
         auth::handlers::refresh_handler,
         auth::handlers::me_handler,
+        orders::handlers::create_order_handler,
+        orders::handlers::get_order_history_handler,
+        orders::handlers::get_order_by_id_handler,
+        orders::handlers::update_order_status_handler,
+        orders::handlers::update_payment_status_handler,
+        reviews::handlers::create_review_handler,
+        reviews::handlers::update_review_handler,
+        reviews::handlers::delete_review_handler,
+        reviews::handlers::get_reviews_for_coffee_handler,
     ),
     components(
         schemas(
@@ -54,11 +62,24 @@ use std::sync::Arc;
             auth::models::RefreshRequest,
             auth::models::AuthResponse,
             auth::models::UserResponse,
+            orders::models::OrderStatus,
+            orders::models::PaymentStatus,
+            orders::models::OrderItemRequest,
+            orders::models::CreateOrderRequest,
+            orders::models::UpdateStatusRequest,
+            orders::models::UpdatePaymentRequest,
+            orders::models::OrderItemResponse,
+            orders::models::OrderResponse,
+            reviews::models::CreateReviewRequest,
+            reviews::models::UpdateReviewRequest,
+            reviews::models::ReviewResponse,
         )
     ),
     tags(
         (name = "coffees", description = "Coffee menu management endpoints"),
-        (name = "auth", description = "Authentication and user management endpoints")
+        (name = "auth", description = "Authentication and user management endpoints"),
+        (name = "orders", description = "Order creation, history, and status endpoints"),
+        (name = "reviews", description = "Coffee ratings and tasting reviews")
     ),
     info(
         title = "Coffee Menu API",

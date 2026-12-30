@@ -18,7 +18,7 @@ chrono = { version = "0.4", features = ["serde"] }
 dotenv = "0.15"
 tower = "0.4"
 tower-http = { version = "0.5", features = ["cors"] }
-utoipa = { version = "4", features = ["axum_extras", "chrono"] }
+utoipa = { version = "4", features = ["axum_extras", "chrono", "uuid"] }
 utoipa-swagger-ui = { version = "6", features = ["axum"] }
 validator = { version = "0.16", features = ["derive"] }
 tracing = "0.1"
@@ -30,7 +30,6 @@ rand = "0.8"
 regex = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "1"
-redis = { version = "0.24", features = ["tokio-comp", "connection-manager"] }
 
 [dev-dependencies]
 proptest = "1"

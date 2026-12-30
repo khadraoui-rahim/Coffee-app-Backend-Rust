@@ -61,7 +61,7 @@ impl ReviewsAnalyticsRepository {
     ) -> Result<Vec<RatingDistribution>, sqlx::Error> {
         let results = match coffee_id {
             Some(id) => {
-                sqlx::query_as::<_, (i32, i64)>(
+                sqlx::query_as::<_, (i16, i64)>(
                     r#"
                     SELECT rating, COUNT(*) as count
                     FROM reviews
@@ -75,7 +75,7 @@ impl ReviewsAnalyticsRepository {
                 .await?
             }
             None => {
-                sqlx::query_as::<_, (i32, i64)>(
+                sqlx::query_as::<_, (i16, i64)>(
                     r#"
                     SELECT rating, COUNT(*) as count
                     FROM reviews
@@ -90,7 +90,10 @@ impl ReviewsAnalyticsRepository {
 
         Ok(results
             .into_iter()
-            .map(|(rating, count)| RatingDistribution { rating, count })
+            .map(|(rating, count)| RatingDistribution {
+                rating: rating as i32,
+                count,
+            })
             .collect())
     }
 
