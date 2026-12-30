@@ -10,6 +10,7 @@ pub mod business_rules;
 pub mod analytics;
 pub mod config;
 pub mod pagination;
+pub mod favorites;
 
 use axum::{
     extract::{Path, Query, State},
@@ -51,6 +52,10 @@ use std::sync::Arc;
         reviews::handlers::update_review_handler,
         reviews::handlers::delete_review_handler,
         reviews::handlers::get_reviews_for_coffee_handler,
+        favorites::list_favorites_handler,
+        favorites::add_favorite_handler,
+        favorites::remove_favorite_handler,
+        favorites::clear_favorites_handler,
         business_rules::handlers::update_availability_handler,
         business_rules::handlers::get_availability_handler,
         business_rules::handlers::create_pricing_rule_handler,
@@ -112,6 +117,7 @@ use std::sync::Arc;
         (name = "auth", description = "Authentication and user management endpoints"),
         (name = "orders", description = "Order creation, history, and status endpoints"),
         (name = "reviews", description = "Coffee ratings and tasting reviews"),
+        (name = "favorites", description = "Persistent per-user favorite coffees"),
         (name = "business-rules", description = "Availability, dynamic pricing, loyalty, prep time, and metrics"),
         (name = "analytics", description = "Admin analytics: sales, popular coffees, revenue, and ratings")
     ),
@@ -713,7 +719,11 @@ pub async fn create_router(
         .route("/api/reviews/:id", delete(reviews::delete_review_handler))
         .route("/api/orders", post(orders::create_order_handler))
         .route("/api/orders", get(orders::get_order_history_handler))
-        .route("/api/orders/:id", get(orders::get_order_by_id_handler));
+        .route("/api/orders/:id", get(orders::get_order_by_id_handler))
+        .route("/api/favorites", get(favorites::list_favorites_handler))
+        .route("/api/favorites", delete(favorites::clear_favorites_handler))
+        .route("/api/favorites/:coffee_id", post(favorites::add_favorite_handler))
+        .route("/api/favorites/:coffee_id", delete(favorites::remove_favorite_handler));
 
     // Create public routes (no authorization required)
     let public_routes = Router::new()
