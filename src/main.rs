@@ -534,6 +534,32 @@ async fn create_router(db: PgPool, auth_service: Arc<auth::service::AuthService>
         business_rules_engine.clone(),
     );
 
+    // Initialize analytics router (/api/v1/admin/analytics)
+    let analytics_orders_repo = analytics::repositories::OrdersAnalyticsRepository::new(db.clone());
+    let analytics_reviews_repo = analytics::repositories::ReviewsAnalyticsRepository::new(db.clone());
+    let sales_controller = Arc::new(analytics::controllers::SalesStatisticsController::new(
+        Arc::new(analytics::services::SalesAggregationService::new(analytics_orders_repo.clone())),
+    ));
+    let popular_coffees_controller = Arc::new(analytics::controllers::PopularCoffeesController::new(
+        Arc::new(analytics::services::PopularCoffeesService::new(
+            analytics_orders_repo.clone(),
+            analytics_reviews_repo.clone(),
+        )),
+        Arc::new(analytics::services::TrendCalculationService::new(analytics_orders_repo.clone())),
+    ));
+    let revenue_controller = Arc::new(analytics::controllers::RevenueReportsController::new(
+        Arc::new(analytics::services::RevenueCalculationService::new(analytics_orders_repo)),
+    ));
+    let rating_insights_controller = Arc::new(analytics::controllers::RatingInsightsController::new(
+        Arc::new(analytics::services::RatingAnalysisService::new(analytics_reviews_repo)),
+    ));
+    let analytics_router = analytics::create_analytics_router(
+        sales_controller,
+        popular_coffees_controller,
+        revenue_controller,
+        rating_insights_controller,
+    );
+
     let state = AppState { 
         db,
         auth_service,
@@ -596,8 +622,10 @@ async fn create_router(db: PgPool, auth_service: Arc<auth::service::AuthService>
         .merge(public_routes)
         // Authentication routes
         .merge(create_auth_router())
-        .layer(cors)
         .with_state(state)
+        // Analytics routes (already carry their own controller states & admin auth middleware)
+        .nest("/api/v1/admin/analytics", analytics_router)
+        .layer(cors)
 }
 
 #[tokio::main]
