@@ -5,7 +5,7 @@ edition = "2021"
 
 [lib]
 name = "coffee_api"
-path = "src/main.rs"
+path = "src/lib.rs"
 
 [dependencies]
 axum = "0.7"
