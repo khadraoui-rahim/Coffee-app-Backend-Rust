@@ -1,4 +1,4 @@
-#!/bin/bash
+﻿#!/bin/bash
 
 # Script to seed production database with sample coffee data
 # This script should be run after the database is up and migrations are complete
@@ -23,7 +23,7 @@ fi
 
 # Run the seed script
 echo "📝 Executing seed_data.sql..."
-docker-compose exec -T db psql -U coffee_user -d coffee_db < seed_data.sql
+docker-compose exec -T db psql -U coffee_user -d coffee_db < db/seeds/seed_data.sql
 
 echo "✅ Production database seeded successfully!"
 echo "🔍 You can verify the data by running:"

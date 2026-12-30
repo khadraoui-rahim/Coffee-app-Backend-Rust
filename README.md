@@ -1,4 +1,4 @@
-# Coffee Menu Backend API
+﻿# Coffee Menu Backend API
 
 A RESTful backend API for a coffee menu application built with Rust, Axum, and PostgreSQL.
 
@@ -100,12 +100,12 @@ docker-compose up -d db
 docker-compose exec db psql -U coffee_user -d coffee_db -f /docker-entrypoint-initdb.d/seed_data.sql
 
 # Or manually run the seed script
-docker-compose exec db psql -U coffee_user -d coffee_db < seed_data.sql
+docker-compose exec db psql -U coffee_user -d coffee_db < db/seeds/seed_data.sql
 ```
 
 Alternatively, you can seed data using psql directly:
 ```bash
-psql -U coffee_user -d coffee_db -f seed_data.sql
+psql -U coffee_user -d coffee_db -f db/seeds/seed_data.sql
 ```
 
 ### Running Tests
@@ -441,24 +441,25 @@ sqlx migrate revert
 
 ```
 coffee_app-backend/
-├── Cargo.toml              # Rust dependencies
-├── Dockerfile              # Docker build configuration
-├── docker-compose.yml      # Docker services configuration
-├── README.md               # This file
-├── .env.example            # Environment variables template
-├── migrations/             # Database migrations
-│   └── *.sql
-├── src/                    # Source code
-│   ├── main.rs            # Application entry point
-│   ├── db.rs              # Database connection
-│   ├── models.rs          # Data models
-│   ├── handlers.rs        # HTTP handlers
-│   ├── routes.rs          # Route configuration
-│   └── error.rs           # Error handling
-└── tests/                 # Test suites
-    ├── unit/
-    ├── property/
-    └── integration/
+├── Cargo.toml / Dockerfile / docker-compose.yml / .env.example
+├── README.md
+├── docs/                   # All project documentation
+│   ├── analytics/
+│   ├── auth/
+│   ├── business-rules/
+│   └── database/
+├── db/seeds/               # Seed data (seed_data.sql)
+├── migrations/             # SQLx migrations (path required by sqlx::migrate!)
+├── scripts/                # Seeding helper scripts
+└── src/
+    ├── main.rs             # Entry point & routing
+    ├── config.rs, db.rs, cache.rs, error.rs, models.rs,
+    │   pagination.rs, query.rs, validation.rs, tests.rs  # Shared/core
+    ├── auth/               # JWT auth, users, refresh tokens
+    ├── orders/             # Orders & status machine
+    ├── reviews/            # Reviews & ratings
+    ├── business_rules/     # Pricing, loyalty, availability, prep time
+    └── analytics/          # Sales, revenue, popularity, rating insights
 ```
 
 ## Error Responses

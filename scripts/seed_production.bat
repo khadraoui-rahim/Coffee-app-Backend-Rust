@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 REM Script to seed production database with sample coffee data (Windows)
 REM This script should be run after the database is up and migrations are complete
 
@@ -22,7 +22,7 @@ if %ERRORLEVEL% NEQ 0 (
 
 REM Run the seed script
 echo 📝 Executing seed_data.sql...
-type seed_data.sql | docker-compose exec -T db psql -U coffee_user -d coffee_db
+type db/seeds/seed_data.sql | docker-compose exec -T db psql -U coffee_user -d coffee_db
 
 echo ✅ Production database seeded successfully!
 echo 🔍 You can verify the data by running:
