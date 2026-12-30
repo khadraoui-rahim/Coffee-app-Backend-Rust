@@ -9,6 +9,7 @@ use axum::{
     body::Body,
 };
 use crate::auth::{error::AuthError, token::TokenService, models::Role};
+use std::sync::Arc;
 use tracing::{debug, warn};
 
 /// Authenticated user extractor for protected routes
@@ -59,15 +60,22 @@ where
 /// 
 /// This middleware extracts the JWT token from the Authorization header,
 /// validates it, and checks if the user has the required role.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RequireRole {
     required_role: Role,
+    token_service: Option<Arc<TokenService>>,
 }
 
 impl RequireRole {
     /// Create a new RequireRole middleware with the specified role requirement
     pub fn new(required_role: Role) -> Self {
-        Self { required_role }
+        Self { required_role, token_service: None }
+    }
+
+    /// Attach a shared TokenService so requests don't read JWT_SECRET from env per call
+    pub fn with_token_service(mut self, token_service: Arc<TokenService>) -> Self {
+        self.token_service = Some(token_service);
+        self
     }
 
     /// Create a middleware that requires Admin role
@@ -120,14 +128,17 @@ impl RequireRole {
                 AuthError::InvalidToken
             })?;
 
-        // Get JWT secret from environment
-        let jwt_secret = std::env::var("JWT_SECRET")
-            .map_err(|_| {
-                AuthError::ConfigError("JWT_SECRET not configured".to_string())
-            })?;
-
-        // Create TokenService and decode JWT
-        let token_service = TokenService::new(jwt_secret);
+        // Use the pre-built TokenService when provided; fall back to env only if unset (e.g. unit tests)
+        let owned_service;
+        let token_service = match &self.token_service {
+            Some(svc) => svc.as_ref(),
+            None => {
+                let jwt_secret = std::env::var("JWT_SECRET")
+                    .map_err(|_| AuthError::ConfigError("JWT_SECRET not configured".to_string()))?;
+                owned_service = TokenService::new(jwt_secret);
+                &owned_service
+            }
+        };
         let claims = token_service.validate_access_token(token)?;
 
         // Extract user role from claims

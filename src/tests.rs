@@ -53,7 +53,7 @@ async fn create_test_app(pool: PgPool) -> TestServer {
     
     // Initialize auth service for tests
     let jwt_secret = "test_secret_key_for_testing_purposes".to_string();
-    let token_service = crate::auth::token::TokenService::new(jwt_secret);
+    let token_service = std::sync::Arc::new(crate::auth::token::TokenService::new(jwt_secret));
     let password_service = crate::auth::password::PasswordService;
     let user_repository = crate::auth::repository::UserRepository::new(pool.clone());
     let token_repository = crate::auth::repository::TokenRepository::new(pool.clone());
@@ -61,7 +61,7 @@ async fn create_test_app(pool: PgPool) -> TestServer {
         user_repository,
         token_repository,
         password_service,
-        token_service,
+        (*token_service).clone(),
     ));
     
     // Initialize review service
@@ -83,6 +83,7 @@ async fn create_test_app(pool: PgPool) -> TestServer {
     let state = AppState { 
         db: pool.clone(),
         auth_service: auth_service.clone(),
+        token_service: token_service.clone(),
         review_service,
         order_service,
         order_items_repo,
@@ -97,7 +98,13 @@ async fn create_test_app(pool: PgPool) -> TestServer {
         .route("/api/coffees/:id", put(update_coffee))
         .route("/api/coffees/:id", delete(delete_coffee))
         .route_layer(from_fn(move |req, next| {
-            crate::auth::middleware::RequireRole::admin().middleware(req, next)
+            let ts = token_service.clone();
+            async move {
+                crate::auth::middleware::RequireRole::admin()
+                    .with_token_service(ts)
+                    .middleware(req, next)
+                    .await
+            }
         }));
     
     // Create public routes

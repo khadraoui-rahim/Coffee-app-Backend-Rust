@@ -17,6 +17,7 @@ pub struct Claims {
 }
 
 /// Token service for JWT operations
+#[derive(Clone)]
 pub struct TokenService {
     secret: String,
     access_token_duration: i64,  // in seconds

@@ -97,6 +97,7 @@ impl utoipa::Modify for SecurityAddon {
 pub struct AppState {
     db: PgPool,
     pub auth_service: Arc<auth::service::AuthService>,
+    pub token_service: Arc<auth::token::TokenService>,
     pub review_service: reviews::ReviewService,
     pub order_service: orders::OrderService,
     pub order_items_repo: orders::OrderItemsRepository,
@@ -526,7 +527,11 @@ fn create_auth_router() -> Router<AppState> {
 
 /// Creates and configures the application router
 /// Maps all API endpoints to their handlers and adds CORS middleware
-async fn create_router(db: PgPool, auth_service: Arc<auth::service::AuthService>) -> Router {
+async fn create_router(
+    db: PgPool,
+    auth_service: Arc<auth::service::AuthService>,
+    token_service: Arc<auth::token::TokenService>,
+) -> Router {
     use tower_http::cors::CorsLayer;
     use axum::middleware::from_fn;
 
@@ -586,6 +591,7 @@ async fn create_router(db: PgPool, auth_service: Arc<auth::service::AuthService>
     let state = AppState { 
         db,
         auth_service,
+        token_service: token_service.clone(),
         review_service,
         order_service,
         order_items_repo,
@@ -636,7 +642,13 @@ async fn create_router(db: PgPool, auth_service: Arc<auth::service::AuthService>
         .route("/api/business-rules/prep-time/:id", put(business_rules::handlers::update_prep_time_handler))
         .route("/api/business-rules/metrics", get(business_rules::handlers::get_metrics_handler))
         .route_layer(from_fn(move |req, next| {
-            auth::middleware::RequireRole::admin().middleware(req, next)
+            let ts = token_service.clone();
+            async move {
+                auth::middleware::RequireRole::admin()
+                    .with_token_service(ts)
+                    .middleware(req, next)
+                    .await
+            }
         }));
 
     // Create protected user routes (authenticated users only)
@@ -714,7 +726,7 @@ async fn main() {
 
     // Initialize authentication service
     tracing::info!("Initializing authentication service...");
-    let token_service = auth::token::TokenService::new(jwt_secret);
+    let token_service = Arc::new(auth::token::TokenService::new(jwt_secret));
     let password_service = auth::password::PasswordService;
     let user_repository = auth::repository::UserRepository::new(db_pool.clone());
     let token_repository = auth::repository::TokenRepository::new(db_pool.clone());
@@ -722,12 +734,12 @@ async fn main() {
         user_repository,
         token_repository,
         password_service,
-        token_service,
+        (*token_service).clone(),
     ));
     tracing::info!("Authentication service initialized");
 
     // Create the application router
-    let app = create_router(db_pool, auth_service).await;
+    let app = create_router(db_pool, auth_service, token_service).await;
 
     // Start the Axum server
     let addr = format!("{}:{}", host, port);
