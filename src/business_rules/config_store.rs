@@ -15,13 +15,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use rust_decimal::Decimal;
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Time-to-live for cached configurations (60 seconds)
 const CACHE_TTL: Duration = Duration::from_secs(60);
 
 /// Coffee availability configuration from database
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, ToSchema)]
 pub struct CoffeeAvailability {
     pub coffee_id: i32,
     pub status: AvailabilityStatus,
@@ -32,7 +33,7 @@ pub struct CoffeeAvailability {
 }
 
 /// Pricing rule configuration from database
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, ToSchema)]
 pub struct PricingRule {
     pub rule_id: Uuid,
     pub rule_type: PricingRuleType,
@@ -54,7 +55,7 @@ pub struct TimeBasedRuleConfig {
 }
 
 /// Time range for time-based rules (HH:MM format)
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct TimeRange {
     pub start: String, // Format: "HH:MM"
     pub end: String,   // Format: "HH:MM"
@@ -87,10 +88,12 @@ pub struct CoffeeBaseTime {
 }
 
 /// Loyalty program configuration
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct LoyaltyConfig {
     pub config_id: i32,
+    #[schema(value_type = String, example = "1.0")]
     pub points_per_dollar: Decimal,
+    #[schema(value_type = Object)]
     pub bonus_multipliers: HashMap<i32, Decimal>,
     pub updated_at: DateTime<Utc>,
 }

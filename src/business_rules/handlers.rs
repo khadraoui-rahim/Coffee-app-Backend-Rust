@@ -9,6 +9,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
+use utoipa::ToSchema;
 use uuid::Uuid;
 use validator::Validate;
 
@@ -19,7 +20,7 @@ use crate::business_rules::{
 };
 
 /// Request DTO for updating coffee availability
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct UpdateAvailabilityRequest {
     pub coffee_id: i32,
     pub status: AvailabilityStatus,
@@ -29,11 +30,12 @@ pub struct UpdateAvailabilityRequest {
 }
 
 /// Request DTO for creating/updating a pricing rule
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct CreatePricingRuleRequest {
     pub rule_type: PricingRuleType,
     pub description: Option<String>,
     pub discount_type: DiscountType,
+    #[schema(value_type = String, example = "10.0")]
     pub discount_value: Decimal,
     pub priority: i32,
     pub valid_from: Option<DateTime<Utc>>,
@@ -44,7 +46,7 @@ pub struct CreatePricingRuleRequest {
 }
 
 /// Request DTO for updating loyalty configuration
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct UpdateLoyaltyConfigRequest {
     #[validate(range(min = 0.0))]
     pub points_per_dollar: f64,
@@ -52,7 +54,7 @@ pub struct UpdateLoyaltyConfigRequest {
 }
 
 /// Request DTO for updating prep time configuration
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct UpdatePrepTimeRequest {
     #[validate(range(min = 1))]
     pub base_minutes: i32,
@@ -83,6 +85,18 @@ fn build_rule_config_json(req: &CreatePricingRuleRequest) -> serde_json::Value {
 }
 
 /// Handler for POST /api/business-rules/availability (Admin only)
+#[utoipa::path(
+    post,
+    path = "/api/business-rules/availability",
+    request_body = UpdateAvailabilityRequest,
+    responses(
+        (status = 200, description = "Availability updated", body = CoffeeAvailability),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Admin required")
+    ),
+    tag = "business-rules",
+    security(("bearer_auth" = []))
+)]
 pub async fn update_availability_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
@@ -117,6 +131,15 @@ pub async fn update_availability_handler(
 }
 
 /// Handler for GET /api/business-rules/availability/:coffee_id
+#[utoipa::path(
+    get,
+    path = "/api/business-rules/availability/{coffee_id}",
+    params(("coffee_id" = i32, Path, description = "Coffee ID")),
+    responses(
+        (status = 200, description = "Coffee availability status", body = CoffeeAvailability)
+    ),
+    tag = "business-rules"
+)]
 pub async fn get_availability_handler(
     State(state): State<crate::AppState>,
     Path(coffee_id): Path<i32>,
@@ -138,6 +161,18 @@ pub async fn get_availability_handler(
 }
 
 /// Handler for POST /api/business-rules/pricing (Admin only)
+#[utoipa::path(
+    post,
+    path = "/api/business-rules/pricing",
+    request_body = CreatePricingRuleRequest,
+    responses(
+        (status = 201, description = "Pricing rule created", body = PricingRule),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Admin required")
+    ),
+    tag = "business-rules",
+    security(("bearer_auth" = []))
+)]
 pub async fn create_pricing_rule_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
@@ -169,6 +204,20 @@ pub async fn create_pricing_rule_handler(
 }
 
 /// Handler for PUT /api/business-rules/pricing/:rule_id (Admin only)
+#[utoipa::path(
+    put,
+    path = "/api/business-rules/pricing/{rule_id}",
+    params(("rule_id" = Uuid, Path, description = "Pricing rule UUID")),
+    request_body = CreatePricingRuleRequest,
+    responses(
+        (status = 200, description = "Pricing rule updated", body = PricingRule),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Admin required"),
+        (status = 404, description = "Rule not found")
+    ),
+    tag = "business-rules",
+    security(("bearer_auth" = []))
+)]
 pub async fn update_pricing_rule_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
@@ -210,6 +259,19 @@ pub async fn update_pricing_rule_handler(
 }
 
 /// Handler for DELETE /api/business-rules/pricing/:rule_id (Admin only)
+#[utoipa::path(
+    delete,
+    path = "/api/business-rules/pricing/{rule_id}",
+    params(("rule_id" = Uuid, Path, description = "Pricing rule UUID")),
+    responses(
+        (status = 204, description = "Pricing rule deactivated"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Admin required"),
+        (status = 404, description = "Rule not found")
+    ),
+    tag = "business-rules",
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_pricing_rule_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
@@ -234,6 +296,14 @@ pub async fn delete_pricing_rule_handler(
 }
 
 /// Handler for GET /api/business-rules/pricing
+#[utoipa::path(
+    get,
+    path = "/api/business-rules/pricing",
+    responses(
+        (status = 200, description = "Active pricing rules", body = Vec<PricingRule>)
+    ),
+    tag = "business-rules"
+)]
 pub async fn list_pricing_rules_handler(
     State(state): State<crate::AppState>,
 ) -> Result<Json<Vec<PricingRule>>, BusinessRulesError> {
@@ -246,6 +316,18 @@ pub async fn list_pricing_rules_handler(
 }
 
 /// Handler for PUT /api/business-rules/loyalty-config (Admin only)
+#[utoipa::path(
+    put,
+    path = "/api/business-rules/loyalty-config",
+    request_body = UpdateLoyaltyConfigRequest,
+    responses(
+        (status = 200, description = "Loyalty config updated", body = LoyaltyConfig),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Admin required")
+    ),
+    tag = "business-rules",
+    security(("bearer_auth" = []))
+)]
 pub async fn update_loyalty_config_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
@@ -279,6 +361,14 @@ pub async fn update_loyalty_config_handler(
 }
 
 /// Handler for GET /api/business-rules/loyalty-config
+#[utoipa::path(
+    get,
+    path = "/api/business-rules/loyalty-config",
+    responses(
+        (status = 200, description = "Current loyalty config", body = LoyaltyConfig)
+    ),
+    tag = "business-rules"
+)]
 pub async fn get_loyalty_config_handler(
     State(state): State<crate::AppState>,
 ) -> Result<Json<LoyaltyConfig>, BusinessRulesError> {
@@ -291,6 +381,19 @@ pub async fn get_loyalty_config_handler(
 }
 
 /// Handler for PUT /api/business-rules/prep-time/:coffee_id (Admin only)
+#[utoipa::path(
+    put,
+    path = "/api/business-rules/prep-time/{coffee_id}",
+    params(("coffee_id" = i32, Path, description = "Coffee ID")),
+    request_body = UpdatePrepTimeRequest,
+    responses(
+        (status = 204, description = "Prep time config updated"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Admin required")
+    ),
+    tag = "business-rules",
+    security(("bearer_auth" = []))
+)]
 pub async fn update_prep_time_handler(
     State(state): State<crate::AppState>,
     _user: AuthenticatedUser,
@@ -321,6 +424,17 @@ pub async fn update_prep_time_handler(
 }
 
 /// Handler for GET /api/business-rules/metrics (Admin only)
+#[utoipa::path(
+    get,
+    path = "/api/business-rules/metrics",
+    responses(
+        (status = 200, description = "Business rules cache and latency metrics"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Admin required")
+    ),
+    tag = "business-rules",
+    security(("bearer_auth" = []))
+)]
 pub async fn get_metrics_handler(
     State(state): State<crate::AppState>,
 ) -> Result<Json<serde_json::Value>, BusinessRulesError> {

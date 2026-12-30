@@ -3,11 +3,12 @@
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use utoipa::ToSchema;
 
 /// Availability status for coffee items
 /// 
 /// Represents the different states a coffee item can be in regarding availability.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[sqlx(type_name = "varchar", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum AvailabilityStatus {
@@ -52,7 +53,7 @@ impl std::str::FromStr for AvailabilityStatus {
 /// Type of discount applied by pricing rules
 /// 
 /// Determines how the discount value should be interpreted and applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DiscountType {
     /// Discount is a percentage of the price (e.g., 10 = 10% off)
@@ -110,7 +111,7 @@ impl Default for CombinationStrategy {
 /// Type of pricing rule
 /// 
 /// Categorizes pricing rules by their evaluation criteria.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[sqlx(type_name = "varchar", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum PricingRuleType {
