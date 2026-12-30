@@ -34,7 +34,7 @@ use std::sync::Arc;
 #[openapi(
     paths(
         create_coffee,
-        get_all_coffees,
+        get_coffees_with_query,
         get_coffee_by_id,
         update_coffee,
         delete_coffee,
@@ -190,17 +190,40 @@ async fn get_all_coffees(
 
 /// Handler for GET /api/coffees with query parameters
 /// Supports search, filtering, sorting, and pagination
+#[utoipa::path(
+    get,
+    path = "/api/coffees",
+    params(
+        ("search" = Option<String>, Query, description = "Search term for coffee name"),
+        ("type_filter" = Option<String>, Query, description = "Filter by coffee type"),
+        ("min_price" = Option<f64>, Query, description = "Minimum price filter"),
+        ("max_price" = Option<f64>, Query, description = "Maximum price filter"),
+        ("sort" = Option<String>, Query, description = "Sort field: price or rating"),
+        ("order" = Option<String>, Query, description = "Sort order: asc or desc"),
+        ("page" = Option<u32>, Query, description = "Page number (1-indexed)"),
+        ("limit" = Option<u32>, Query, description = "Items per page")
+    ),
+    responses(
+        (status = 200, description = "List of coffees matching query", body = Vec<Coffee>),
+        (status = 400, description = "Invalid query parameters", body = String),
+        (status = 500, description = "Internal server error", body = String)
+    ),
+    tag = "coffees"
+)]
 async fn get_coffees_with_query(
     Query(params): Query<QueryParams>,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<Coffee>>, ApiError> {
     tracing::debug!("Fetching coffees with query parameters: {:?}", params);
     
-    // 1. Validate query parameters
-    let validated = QueryValidator::validate(params)
-        .map_err(|_e| ApiError::ValidationError(
-            validator::ValidationErrors::new()
-        ))?;
+    // 1. Validate query parameters (preserve the actual validation error message)
+    let validated = QueryValidator::validate(params).map_err(|e| {
+        let mut errors = validator::ValidationErrors::new();
+        let mut err = validator::ValidationError::new("invalid_query");
+        err.message = Some(std::borrow::Cow::Owned(e.message));
+        errors.add("query", err);
+        ApiError::ValidationError(errors)
+    })?;
     
     // 2. Build SQL query
     let mut builder = query::SQLQueryBuilder::new();
@@ -504,7 +527,7 @@ fn create_auth_router() -> Router<AppState> {
 /// Creates and configures the application router
 /// Maps all API endpoints to their handlers and adds CORS middleware
 async fn create_router(db: PgPool, auth_service: Arc<auth::service::AuthService>) -> Router {
-    use tower_http::cors::{CorsLayer, Any};
+    use tower_http::cors::CorsLayer;
     use axum::middleware::from_fn;
 
     // Initialize review service
@@ -569,11 +592,34 @@ async fn create_router(db: PgPool, auth_service: Arc<auth::service::AuthService>
         business_rules_engine,
     };
 
-    // Configure CORS to allow all origins, methods, and headers
+    // Configure CORS with explicit allowed origins (comma-separated via CORS_ALLOWED_ORIGINS)
+    let allowed_origins: Vec<axum::http::HeaderValue> = std::env::var("CORS_ALLOWED_ORIGINS")
+        .unwrap_or_else(|_| "http://localhost:3000,http://localhost:8080,http://127.0.0.1:3000,http://127.0.0.1:8080".to_string())
+        .split(',')
+        .filter_map(|o| {
+            let trimmed = o.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                trimmed.parse::<axum::http::HeaderValue>().ok()
+            }
+        })
+        .collect();
     let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+        .allow_origin(allowed_origins)
+        .allow_methods([
+            axum::http::Method::GET,
+            axum::http::Method::POST,
+            axum::http::Method::PUT,
+            axum::http::Method::PATCH,
+            axum::http::Method::DELETE,
+            axum::http::Method::OPTIONS,
+        ])
+        .allow_headers([
+            axum::http::header::AUTHORIZATION,
+            axum::http::header::CONTENT_TYPE,
+            axum::http::header::ACCEPT,
+        ]);
 
     // Create protected admin routes with RequireRole middleware
     let admin_routes = Router::new()
@@ -588,6 +634,7 @@ async fn create_router(db: PgPool, auth_service: Arc<auth::service::AuthService>
         .route("/api/business-rules/pricing/:id", delete(business_rules::handlers::delete_pricing_rule_handler))
         .route("/api/business-rules/loyalty-config", put(business_rules::handlers::update_loyalty_config_handler))
         .route("/api/business-rules/prep-time/:id", put(business_rules::handlers::update_prep_time_handler))
+        .route("/api/business-rules/metrics", get(business_rules::handlers::get_metrics_handler))
         .route_layer(from_fn(move |req, next| {
             auth::middleware::RequireRole::admin().middleware(req, next)
         }));
@@ -609,8 +656,7 @@ async fn create_router(db: PgPool, auth_service: Arc<auth::service::AuthService>
         .route("/api/coffees/:id/reviews", get(reviews::get_reviews_for_coffee_handler))
         .route("/api/business-rules/availability/:id", get(business_rules::handlers::get_availability_handler))
         .route("/api/business-rules/pricing", get(business_rules::handlers::list_pricing_rules_handler))
-        .route("/api/business-rules/loyalty-config", get(business_rules::handlers::get_loyalty_config_handler))
-        .route("/api/business-rules/metrics", get(business_rules::handlers::get_metrics_handler));
+        .route("/api/business-rules/loyalty-config", get(business_rules::handlers::get_loyalty_config_handler));
 
     Router::new()
         // Swagger UI
@@ -658,15 +704,13 @@ async fn main() {
         .await
         .expect("Failed to create database pool");
 
-    // Run SQLx migrations on startup
+    // Run SQLx migrations on startup (fail fast so the server never runs on a broken schema)
     tracing::info!("Running database migrations...");
-    match sqlx::migrate!("./migrations").run(&db_pool).await {
-        Ok(_) => tracing::info!("Migrations completed successfully"),
-        Err(e) => {
-            tracing::warn!("Migration check failed: {}. This is expected if migrations are already applied.", e);
-            tracing::info!("Continuing with application startup...");
-        }
-    }
+    sqlx::migrate!("./migrations")
+        .run(&db_pool)
+        .await
+        .expect("Failed to run database migrations");
+    tracing::info!("Migrations completed successfully");
 
     // Initialize authentication service
     tracing::info!("Initializing authentication service...");

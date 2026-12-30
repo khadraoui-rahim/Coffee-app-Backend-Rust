@@ -101,7 +101,7 @@ impl LoyaltyEngine {
         let pool = self.config_store.pool();
         
         // Try to update existing record
-        let result = sqlx::query!(
+        let (ret_customer_id, points_balance, lifetime_points): (i32, i32, i32) = sqlx::query_as(
             r#"
             INSERT INTO customer_loyalty (customer_id, points_balance, lifetime_points)
             VALUES ($1, $2, $2)
@@ -111,17 +111,17 @@ impl LoyaltyEngine {
                 lifetime_points = customer_loyalty.lifetime_points + $2,
                 updated_at = NOW()
             RETURNING customer_id, points_balance, lifetime_points
-            "#,
-            customer_id,
-            points
+            "#
         )
+        .bind(customer_id)
+        .bind(points)
         .fetch_one(pool)
         .await?;
         
         Ok(CustomerLoyalty {
-            customer_id: result.customer_id,
-            points_balance: result.points_balance,
-            lifetime_points: result.lifetime_points,
+            customer_id: ret_customer_id,
+            points_balance,
+            lifetime_points,
         })
     }
     
@@ -131,18 +131,18 @@ impl LoyaltyEngine {
     pub async fn get_customer_balance(&self, customer_id: i32) -> BRResult<i32> {
         let pool = self.config_store.pool();
         
-        let result = sqlx::query!(
+        let balance: Option<i32> = sqlx::query_scalar(
             r#"
             SELECT points_balance
             FROM customer_loyalty
             WHERE customer_id = $1
-            "#,
-            customer_id
+            "#
         )
+        .bind(customer_id)
         .fetch_optional(pool)
         .await?;
         
-        Ok(result.map(|r| r.points_balance).unwrap_or(0))
+        Ok(balance.unwrap_or(0))
     }
 }
 

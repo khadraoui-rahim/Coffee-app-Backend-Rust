@@ -109,11 +109,11 @@ impl PrepTimeCalculator {
         let pool = self.config_store.pool();
         
         // Query orders with status 'pending' or 'preparing'
-        let result = sqlx::query!(
+        let (count, total_minutes): (i64, i64) = sqlx::query_as(
             r#"
             SELECT 
-                COUNT(*) as "count!",
-                COALESCE(SUM(estimated_prep_minutes), 0) as "total_minutes!"
+                COUNT(*),
+                COALESCE(SUM(estimated_prep_minutes), 0)::bigint
             FROM orders
             WHERE status IN ('pending', 'preparing')
             "#
@@ -121,8 +121,8 @@ impl PrepTimeCalculator {
         .fetch_one(pool)
         .await?;
         
-        let queue_position = result.count as usize;
-        let queue_delay = result.total_minutes as i32;
+        let queue_position = count as usize;
+        let queue_delay = total_minutes as i32;
         
         Ok((queue_delay, queue_position))
     }

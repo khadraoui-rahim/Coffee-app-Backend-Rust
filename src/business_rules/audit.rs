@@ -97,17 +97,17 @@ impl AuditLogger {
         rule_data: JsonValue,
         effect: &str,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query!(
+        sqlx::query(
             r#"
             INSERT INTO rule_audit_log (order_id, rule_type, rule_id, rule_data, effect)
             VALUES ($1, $2, $3, $4, $5)
-            "#,
-            order_id,
-            rule_type,
-            rule_id,
-            rule_data,
-            effect
+            "#
         )
+        .bind(order_id)
+        .bind(rule_type)
+        .bind(rule_id)
+        .bind(rule_data)
+        .bind(effect)
         .execute(&self.pool)
         .await?;
         
@@ -118,8 +118,7 @@ impl AuditLogger {
     /// 
     /// Retrieves all audit records associated with a specific order.
     pub async fn get_audit_records(&self, order_id: Uuid) -> Result<Vec<AuditRecord>, sqlx::Error> {
-        let records = sqlx::query_as!(
-            AuditRecord,
+        let records = sqlx::query_as::<_, AuditRecord>(
             r#"
             SELECT 
                 audit_id,
@@ -132,9 +131,9 @@ impl AuditLogger {
             FROM rule_audit_log
             WHERE order_id = $1
             ORDER BY created_at ASC
-            "#,
-            order_id
+            "#
         )
+        .bind(order_id)
         .fetch_all(&self.pool)
         .await?;
         
@@ -143,7 +142,7 @@ impl AuditLogger {
 }
 
 /// Audit record from the database
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct AuditRecord {
     pub audit_id: Uuid,
     pub order_id: Uuid,

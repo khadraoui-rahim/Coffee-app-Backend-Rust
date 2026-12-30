@@ -157,7 +157,7 @@ impl AvailabilityEngine {
         reason: Option<String>,
     ) -> BRResult<()> {
         // Update in database
-        sqlx::query!(
+        sqlx::query(
             r#"
             INSERT INTO coffee_availability (coffee_id, status, reason, updated_at)
             VALUES ($1, $2, $3, NOW())
@@ -166,11 +166,11 @@ impl AvailabilityEngine {
                 status = $2,
                 reason = $3,
                 updated_at = NOW()
-            "#,
-            coffee_id,
-            status.to_string(),
-            reason
+            "#
         )
+        .bind(coffee_id)
+        .bind(status.to_string())
+        .bind(reason)
         .execute(self.config_store.pool())
         .await?;
         

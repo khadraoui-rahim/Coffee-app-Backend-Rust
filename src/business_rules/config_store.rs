@@ -9,7 +9,7 @@ use crate::business_rules::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,7 +21,7 @@ use uuid::Uuid;
 const CACHE_TTL: Duration = Duration::from_secs(60);
 
 /// Coffee availability configuration from database
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct CoffeeAvailability {
     pub coffee_id: i32,
     pub status: AvailabilityStatus,
@@ -32,7 +32,7 @@ pub struct CoffeeAvailability {
 }
 
 /// Pricing rule configuration from database
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct PricingRule {
     pub rule_id: Uuid,
     pub rule_type: PricingRuleType,
@@ -78,7 +78,7 @@ pub struct PromotionalRuleConfig {
 }
 
 /// Preparation time configuration for a coffee item
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct CoffeeBaseTime {
     pub coffee_id: i32,
     pub base_minutes: i32,
@@ -188,12 +188,11 @@ impl RuleConfigurationStore {
     /// 
     /// Queries the coffee_availability table and returns a map of coffee_id to availability status.
     pub async fn load_availability_rules(&self) -> BRResult<HashMap<i32, CoffeeAvailability>> {
-        let rules = sqlx::query_as!(
-            CoffeeAvailability,
+        let rules = sqlx::query_as::<_, CoffeeAvailability>(
             r#"
             SELECT 
                 coffee_id,
-                status as "status: AvailabilityStatus",
+                status,
                 reason,
                 available_from,
                 available_until,
@@ -217,12 +216,11 @@ impl RuleConfigurationStore {
     /// Queries the pricing_rules table and parses JSON configurations.
     /// Only returns active rules.
     pub async fn load_pricing_rules(&self) -> BRResult<Vec<PricingRule>> {
-        let rules = sqlx::query_as!(
-            PricingRule,
+        let rules = sqlx::query_as::<_, PricingRule>(
             r#"
             SELECT 
                 rule_id,
-                rule_type as "rule_type: PricingRuleType",
+                rule_type,
                 priority,
                 rule_config,
                 coffee_ids,
@@ -249,8 +247,7 @@ impl RuleConfigurationStore {
     /// 
     /// Queries the prep_time_config table and returns a map of coffee_id to prep time settings.
     pub async fn load_prep_time_config(&self) -> BRResult<HashMap<i32, CoffeeBaseTime>> {
-        let configs = sqlx::query_as!(
-            CoffeeBaseTime,
+        let configs = sqlx::query_as::<_, CoffeeBaseTime>(
             r#"
             SELECT 
                 coffee_id,
@@ -289,7 +286,7 @@ impl RuleConfigurationStore {
     /// 
     /// Queries the loyalty_config table (singleton) and parses bonus multipliers from JSONB.
     pub async fn load_loyalty_config(&self) -> BRResult<LoyaltyConfig> {
-        let config = sqlx::query!(
+        let row = sqlx::query(
             r#"
             SELECT 
                 config_id,
@@ -303,15 +300,20 @@ impl RuleConfigurationStore {
         .fetch_optional(&self.pool)
         .await?
         .ok_or_else(|| BusinessRulesError::ConfigurationNotFound("loyalty_config".to_string()))?;
+
+        let config_id: i32 = row.get("config_id");
+        let points_per_dollar: Decimal = row.get("points_per_dollar");
+        let raw_bonus_multipliers: serde_json::Value = row.get("bonus_multipliers");
+        let updated_at: DateTime<Utc> = row.get("updated_at");
         
         // Parse bonus multipliers from JSONB
-        let bonus_multipliers: HashMap<i32, Decimal> = serde_json::from_value(config.bonus_multipliers)
+        let bonus_multipliers: HashMap<i32, Decimal> = serde_json::from_value(raw_bonus_multipliers)
             .map_err(|e| BusinessRulesError::InvalidConfiguration(
                 format!("Invalid bonus_multipliers JSON: {}", e)
             ))?;
         
         // Validate loyalty config values
-        if config.points_per_dollar < Decimal::ZERO {
+        if points_per_dollar < Decimal::ZERO {
             return Err(BusinessRulesError::InvalidConfiguration(
                 "points_per_dollar must be non-negative".to_string()
             ));
@@ -326,10 +328,10 @@ impl RuleConfigurationStore {
         }
         
         Ok(LoyaltyConfig {
-            config_id: config.config_id,
-            points_per_dollar: config.points_per_dollar,
+            config_id,
+            points_per_dollar,
             bonus_multipliers,
-            updated_at: config.updated_at,
+            updated_at,
         })
     }
     
