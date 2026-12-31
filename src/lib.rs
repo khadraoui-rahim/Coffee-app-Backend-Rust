@@ -11,6 +11,7 @@ pub mod analytics;
 pub mod config;
 pub mod pagination;
 pub mod favorites;
+pub mod uploads;
 
 use axum::{
     extract::{Path, Query, State},
@@ -56,6 +57,8 @@ use std::sync::Arc;
         favorites::add_favorite_handler,
         favorites::remove_favorite_handler,
         favorites::clear_favorites_handler,
+        uploads::upload_image_multipart_handler,
+        uploads::upload_image_base64_handler,
         business_rules::handlers::update_availability_handler,
         business_rules::handlers::get_availability_handler,
         business_rules::handlers::create_pricing_rule_handler,
@@ -110,6 +113,8 @@ use std::sync::Arc;
             business_rules::handlers::CreatePricingRuleRequest,
             business_rules::handlers::UpdateLoyaltyConfigRequest,
             business_rules::handlers::UpdatePrepTimeRequest,
+            uploads::UploadImageResponse,
+            uploads::Base64UploadRequest,
         )
     ),
     tags(
@@ -118,6 +123,7 @@ use std::sync::Arc;
         (name = "orders", description = "Order creation, history, and status endpoints"),
         (name = "reviews", description = "Coffee ratings and tasting reviews"),
         (name = "favorites", description = "Persistent per-user favorite coffees"),
+        (name = "uploads", description = "Admin Cloudinary image uploads"),
         (name = "business-rules", description = "Availability, dynamic pricing, loyalty, prep time, and metrics"),
         (name = "analytics", description = "Admin analytics: sales, popular coffees, revenue, and ratings")
     ),
@@ -702,6 +708,8 @@ pub async fn create_router(
         .route("/api/business-rules/loyalty-config", put(business_rules::handlers::update_loyalty_config_handler))
         .route("/api/business-rules/prep-time/:id", put(business_rules::handlers::update_prep_time_handler))
         .route("/api/business-rules/metrics", get(business_rules::handlers::get_metrics_handler))
+        .route("/api/uploads/image", post(uploads::upload_image_multipart_handler))
+        .route("/api/uploads/image/base64", post(uploads::upload_image_base64_handler))
         .route_layer(from_fn(move |req, next| {
             let ts = token_service.clone();
             async move {

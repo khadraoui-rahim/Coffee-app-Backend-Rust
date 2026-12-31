@@ -8,7 +8,7 @@ name = "coffee_api"
 path = "src/lib.rs"
 
 [dependencies]
-axum = "0.7"
+axum = { version = "0.7", features = ["multipart"] }
 tokio = { version = "1", features = ["full"] }
 sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "migrate", "chrono", "rust_decimal", "uuid"] }
 rust_decimal = { version = "1", features = ["serde"] }
@@ -30,6 +30,9 @@ rand = "0.8"
 regex = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+sha1 = "0.10"
+base64 = "0.22"
 
 [dev-dependencies]
 proptest = "1"
