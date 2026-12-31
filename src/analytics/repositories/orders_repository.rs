@@ -136,10 +136,17 @@ impl OrdersAnalyticsRepository {
             SELECT 
                 c.id as coffee_id,
                 c.name as coffee_name,
-                COALESCE(SUM(oi.subtotal), 0) as revenue
+                COALESCE(SUM(
+                    ROUND(oi.subtotal * (o.total_price / NULLIF(sub.order_subtotal, 0)), 2)
+                ), 0) as revenue
             FROM coffees c
             LEFT JOIN order_items oi ON c.id = oi.coffee_item_id
             LEFT JOIN orders o ON oi.order_id = o.id
+            LEFT JOIN (
+                SELECT order_id, SUM(subtotal) as order_subtotal
+                FROM order_items
+                GROUP BY order_id
+            ) sub ON sub.order_id = o.id
             WHERE o.created_at >= $1 
               AND o.created_at < $2
               AND o.status = 'completed'

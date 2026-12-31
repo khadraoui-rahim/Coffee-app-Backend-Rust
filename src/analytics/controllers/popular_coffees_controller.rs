@@ -161,8 +161,8 @@ impl PopularCoffeesController {
             ));
         }
 
-        // Get highest rated coffees (with minimum 5 reviews for statistical significance)
-        let min_reviews = 5;
+        // Get highest rated coffees (default minimum 1 review so early catalogs populate)
+        let min_reviews = 1;
         let coffees = controller
             .popular_service
             .get_highest_rated(limit, min_reviews)
