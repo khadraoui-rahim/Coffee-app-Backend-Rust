@@ -1,0 +1,40 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Guard against tracked .env files
+        run: |
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "::error::.env must never be committed to git"
+            exit 1
+          fi
+
+      - name: Guard against compile-time sqlx::query! macros
+        run: |
+          if grep -rnE "sqlx::query(_as|_scalar)?!" src/; then
+            echo "::error::Use runtime SQLx 0.8 queries instead of compile-time macros"
+            exit 1
+          fi
+
+      - name: Check library, binary, and tests
+        run: cargo check --tests
