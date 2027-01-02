@@ -10,7 +10,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
+  static-checks:
+    name: Static & Security Guards
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -36,5 +37,41 @@ jobs:
             exit 1
           fi
 
-      - name: Check library, binary, and tests
+      - name: Check library, binary, and tests compile
         run: cargo check --tests
+
+  unit-and-db-tests:
+    name: Test Suite (Postgres 15)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: coffee_user
+          POSTGRES_PASSWORD: coffee_pass
+          POSTGRES_DB: coffee_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U coffee_user -d coffee_test_db"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://coffee_user:coffee_pass@localhost:5432/coffee_test_db
+      JWT_SECRET: ci-test-jwt-secret-change-me
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run library unit tests (no DB required)
+        run: cargo test --lib -- --test-threads=1
+
+      - name: Run OpenAPI parity & upload tests
+        run: cargo test --lib uploads::tests openapi_parity -- --nocapture

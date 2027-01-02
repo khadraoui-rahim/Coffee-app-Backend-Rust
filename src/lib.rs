@@ -227,35 +227,6 @@ async fn create_coffee(
 }
 
 /// Handler for GET /api/coffees
-/// Retrieves all coffee products
-#[utoipa::path(
-    get,
-    path = "/api/coffees",
-    responses(
-        (status = 200, description = "List of all coffees", body = Vec<Coffee>),
-        (status = 500, description = "Internal server error", body = String, example = json!({"error": "Database error"}))
-    ),
-    tag = "coffees"
-)]
-async fn get_all_coffees(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<Coffee>>, ApiError> {
-    tracing::debug!("Fetching all coffees");
-    
-    let coffees = sqlx::query_as::<_, Coffee>(
-        r#"
-        SELECT id, image_url, name, coffee_type, price, rating
-        FROM coffees
-        ORDER BY id
-        "#,
-    )
-    .fetch_all(&state.db)
-    .await?;
-
-    tracing::debug!("Retrieved {} coffees", coffees.len());
-    Ok(Json(coffees))
-}
-
 /// Handler for GET /api/coffees with query parameters
 /// Supports search, filtering, sorting, and pagination
 #[utoipa::path(
@@ -762,3 +733,46 @@ pub async fn create_router(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod openapi_parity_tests {
+    use super::ApiDoc;
+    use utoipa::OpenApi;
+
+    #[test]
+    fn openapi_contains_all_core_domain_paths() {
+        let doc = ApiDoc::openapi();
+        let paths = &doc.paths.paths;
+        let expected = [
+            "/api/coffees",
+            "/api/coffees/{id}",
+            "/api/auth/register",
+            "/api/auth/login",
+            "/api/auth/refresh",
+            "/api/auth/me",
+            "/api/orders",
+            "/api/orders/{id}",
+            "/api/orders/{id}/status",
+            "/api/orders/{id}/payment",
+            "/api/reviews",
+            "/api/reviews/{id}",
+            "/api/coffees/{id}/reviews",
+            "/api/favorites",
+            "/api/favorites/{coffee_id}",
+            "/api/uploads/image",
+            "/api/uploads/image/base64",
+            "/api/business-rules/pricing",
+            "/api/business-rules/loyalty-config",
+            "/api/business-rules/metrics",
+            "/api/v1/admin/analytics/sales/total",
+            "/api/v1/admin/analytics/revenue/by-coffee",
+            "/api/v1/admin/analytics/ratings/average",
+        ];
+        for p in expected {
+            assert!(
+                paths.contains_key(p),
+                "Missing expected OpenAPI path: {p}"
+            );
+        }
+    }
+}

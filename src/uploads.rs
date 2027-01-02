@@ -72,22 +72,29 @@ fn is_allowed_mime(mime: &str) -> bool {
     )
 }
 
+fn validate_image_payload(bytes: &[u8], content_type: &str) -> Result<(), ApiError> {
+    if bytes.is_empty() {
+        return Err(ApiError::BadRequest("Image file is empty".into()));
+    }
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(ApiError::PayloadTooLarge(
+            "Image exceeds 10 MB limit".into(),
+        ));
+    }
+    if !is_allowed_mime(content_type) {
+        return Err(ApiError::UnsupportedMediaType(format!(
+            "Unsupported image type: {content_type}"
+        )));
+    }
+    Ok(())
+}
+
 async fn upload_bytes_to_cloudinary(
     bytes: Vec<u8>,
     filename: String,
     content_type: String,
 ) -> Result<UploadImageResponse, ApiError> {
-    if bytes.is_empty() {
-        return Err(ApiError::InternalError("Image file is empty".into()));
-    }
-    if bytes.len() > MAX_IMAGE_BYTES {
-        return Err(ApiError::InternalError("Image exceeds 10 MB limit".into()));
-    }
-    if !is_allowed_mime(&content_type) {
-        return Err(ApiError::InternalError(format!(
-            "Unsupported image type: {content_type}"
-        )));
-    }
+    validate_image_payload(&bytes, &content_type)?;
 
     let cfg = load_cloudinary_config()?;
     let timestamp = chrono::Utc::now().timestamp();
@@ -181,7 +188,7 @@ pub async fn upload_image_multipart_handler(
         }
     }
 
-    Err(ApiError::InternalError(
+    Err(ApiError::BadRequest(
         "Missing multipart field 'file'".into(),
     ))
 }
@@ -206,7 +213,51 @@ pub async fn upload_image_base64_handler(
 ) -> Result<(StatusCode, Json<UploadImageResponse>), ApiError> {
     let bytes = STANDARD
         .decode(req.data_base64.trim())
-        .map_err(|e| ApiError::InternalError(format!("Invalid base64 image: {e}")))?;
+        .map_err(|e| ApiError::BadRequest(format!("Invalid base64 image: {e}")))?;
     let res = upload_bytes_to_cloudinary(bytes, req.filename, req.content_type).await?;
     Ok((StatusCode::OK, Json(res)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+
+    #[test]
+    fn test_sign_cloudinary_is_deterministic_hex() {
+        let sig1 = sign_cloudinary("coffee-app", 1700000000, "secret123");
+        let sig2 = sign_cloudinary("coffee-app", 1700000000, "secret123");
+        let sig3 = sign_cloudinary("coffee-app", 1700000001, "secret123");
+        assert_eq!(sig1, sig2);
+        assert_ne!(sig1, sig3);
+        assert_eq!(sig1.len(), 40);
+        assert!(sig1.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn test_allowed_mime_types() {
+        assert!(is_allowed_mime("image/png"));
+        assert!(is_allowed_mime("IMAGE/JPEG"));
+        assert!(is_allowed_mime("image/jpg"));
+        assert!(is_allowed_mime("image/webp"));
+        assert!(is_allowed_mime("image/gif"));
+        assert!(!is_allowed_mime("image/svg+xml"));
+        assert!(!is_allowed_mime("application/pdf"));
+        assert!(!is_allowed_mime("text/plain"));
+    }
+
+    #[test]
+    fn test_validate_image_payload_status_codes() {
+        let empty = validate_image_payload(&[], "image/png").unwrap_err();
+        assert_eq!(empty.status_code(), StatusCode::BAD_REQUEST);
+
+        let bad_mime = validate_image_payload(&[1, 2, 3], "application/json").unwrap_err();
+        assert_eq!(bad_mime.status_code(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+        let oversized = vec![0u8; MAX_IMAGE_BYTES + 1];
+        let too_big = validate_image_payload(&oversized, "image/png").unwrap_err();
+        assert_eq!(too_big.status_code(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        assert!(validate_image_payload(&[1, 2, 3], "image/webp").is_ok());
+    }
 }

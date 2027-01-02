@@ -50,6 +50,18 @@ pub enum ApiError {
     /// Authorization failures
     /// Maps to HTTP 403 Forbidden
     Forbidden(String),
+
+    /// Invalid client request payload
+    /// Maps to HTTP 400 Bad Request
+    BadRequest(String),
+
+    /// Request payload exceeded limit
+    /// Maps to HTTP 413 Payload Too Large
+    PayloadTooLarge(String),
+
+    /// Unsupported content/media type
+    /// Maps to HTTP 415 Unsupported Media Type
+    UnsupportedMediaType(String),
 }
 
 /// Consistent error response structure
@@ -197,6 +209,42 @@ impl ApiError {
                     }
                 )
             }
+            ApiError::BadRequest(message) => {
+                debug!("Bad request: {}", message);
+                (
+                    StatusCode::BAD_REQUEST,
+                    ErrorResponse {
+                        error_code: "BAD_REQUEST".to_string(),
+                        message: message.clone(),
+                        details: None,
+                        timestamp: Utc::now().to_rfc3339(),
+                    }
+                )
+            }
+            ApiError::PayloadTooLarge(message) => {
+                warn!("Payload too large: {}", message);
+                (
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    ErrorResponse {
+                        error_code: "PAYLOAD_TOO_LARGE".to_string(),
+                        message: message.clone(),
+                        details: None,
+                        timestamp: Utc::now().to_rfc3339(),
+                    }
+                )
+            }
+            ApiError::UnsupportedMediaType(message) => {
+                debug!("Unsupported media type: {}", message);
+                (
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    ErrorResponse {
+                        error_code: "UNSUPPORTED_MEDIA_TYPE".to_string(),
+                        message: message.clone(),
+                        details: None,
+                        timestamp: Utc::now().to_rfc3339(),
+                    }
+                )
+            }
         }
     }
     
@@ -213,6 +261,9 @@ impl ApiError {
             ApiError::InternalError(_) => StatusCode::INTERNAL_SERVER_ERROR,
             ApiError::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             ApiError::Forbidden(_) => StatusCode::FORBIDDEN,
+            ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
+            ApiError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            ApiError::UnsupportedMediaType(_) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
         }
     }
 }
