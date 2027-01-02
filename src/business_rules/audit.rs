@@ -88,7 +88,7 @@ impl AuditLogger {
         }
     }
     
-    /// Insert an audit record into the database
+    /// Insert an audit record into the database when the referenced order exists.
     async fn insert_audit_record(
         &self,
         order_id: Uuid,
@@ -100,7 +100,8 @@ impl AuditLogger {
         sqlx::query(
             r#"
             INSERT INTO rule_audit_log (order_id, rule_type, rule_id, rule_data, effect)
-            VALUES ($1, $2, $3, $4, $5)
+            SELECT $1, $2, $3, $4, $5
+            WHERE EXISTS (SELECT 1 FROM orders WHERE id = $1)
             "#
         )
         .bind(order_id)

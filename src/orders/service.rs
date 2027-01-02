@@ -136,7 +136,7 @@ impl OrderService {
         // Calculate base total price
         let base_price = PriceCalculator::calculate_total(&subtotals);
         let mut final_price = base_price;
-        let mut estimated_prep_minutes: Option<i32> = None;
+        let mut _estimated_prep_minutes: Option<i32> = None;
 
         // Generate a temporary order ID for business rules validation
         let temp_order_id = Uuid::new_v4();
@@ -202,7 +202,7 @@ impl OrderService {
                 .await
                 .map_err(|e| OrderError::ValidationError(format!("Prep time estimation failed: {}", e)))?;
 
-            estimated_prep_minutes = Some(prep_estimate.estimated_minutes);
+            _estimated_prep_minutes = Some(prep_estimate.estimated_minutes);
         }
 
         // Create order with pending status and unpaid payment status
