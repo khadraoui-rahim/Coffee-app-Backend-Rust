@@ -58,10 +58,14 @@ jobs:
       - name: Run pure unit, upload, and OpenAPI parity tests
         run: |
           cargo test --lib -- --test-threads=1 \
-            --skip tests::test_ \
             --skip reviews::service::tests \
             --skip reviews::tests \
             --skip test_controller_creation \
             --skip test_repository_creation \
             --skip test_router_creation \
-            --skip test_service_creation
+            --skip test_service_creation \
+            --skip test_create_coffee \
+            --skip test_delete_coffee \
+            --skip test_get_all_coffees \
+            --skip test_get_coffee_by_id \
+            --skip test_update_coffee
