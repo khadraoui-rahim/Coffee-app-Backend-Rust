@@ -109,7 +109,7 @@ async fn create_test_app(pool: PgPool) -> TestServer {
     
     // Create public routes
     let public_routes = Router::new()
-        .route("/api/coffees", get(get_all_coffees))
+        .route("/api/coffees", get(get_coffees_with_query))
         .route("/api/coffees/:id", get(get_coffee_by_id));
     
     let app = Router::new()
