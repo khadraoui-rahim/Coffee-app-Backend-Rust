@@ -194,6 +194,28 @@ pub async fn update_order_status_handler(
         updated_at: order.updated_at,
     };
 
+    let order_id_str = order.id.to_string();
+    let short_id: String = order_id_str.chars().take(8).collect();
+    let status_text = request.status.to_string();
+    let notif_service = state.notification_service.clone();
+    let target_user = order.user_id;
+    let body = format!("Order #{short_id} is now {status_text}.");
+    tokio::spawn(async move {
+        if let Err(e) = notif_service
+            .notify_user(
+                target_user,
+                crate::notifications::NotificationKind::OrderStatus,
+                "Order status updated",
+                &body,
+                Some("order"),
+                Some(&order_id_str),
+            )
+            .await
+        {
+            tracing::warn!("Failed to emit order status notification: {:?}", e);
+        }
+    });
+
     Ok(Json(response))
 }
 
@@ -246,6 +268,28 @@ pub async fn update_payment_status_handler(
         created_at: order.created_at,
         updated_at: order.updated_at,
     };
+
+    let order_id_str = order.id.to_string();
+    let short_id: String = order_id_str.chars().take(8).collect();
+    let pay_text = request.payment_status.to_string();
+    let notif_service = state.notification_service.clone();
+    let target_user = order.user_id;
+    let body = format!("Payment for order #{short_id} is now {pay_text}.");
+    tokio::spawn(async move {
+        if let Err(e) = notif_service
+            .notify_user(
+                target_user,
+                crate::notifications::NotificationKind::OrderPayment,
+                "Payment status updated",
+                &body,
+                Some("order"),
+                Some(&order_id_str),
+            )
+            .await
+        {
+            tracing::warn!("Failed to emit payment notification: {:?}", e);
+        }
+    });
 
     Ok(Json(response))
 }

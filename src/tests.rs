@@ -80,6 +80,7 @@ async fn create_test_app(pool: PgPool) -> TestServer {
         crate::business_rules::BusinessRulesEngine::new(pool.clone())
     );
     
+    let notification_service = crate::notifications::NotificationService::new(pool.clone());
     let state = AppState { 
         db: pool.clone(),
         auth_service: auth_service.clone(),
@@ -88,6 +89,7 @@ async fn create_test_app(pool: PgPool) -> TestServer {
         order_service,
         order_items_repo,
         business_rules_engine,
+        notification_service,
     };
     
     use axum::middleware::from_fn;
