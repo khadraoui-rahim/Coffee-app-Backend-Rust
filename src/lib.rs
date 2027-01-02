@@ -12,6 +12,7 @@ pub mod config;
 pub mod pagination;
 pub mod favorites;
 pub mod uploads;
+pub mod notifications;
 
 use axum::{
     extract::{Path, Query, State},
@@ -59,6 +60,12 @@ use std::sync::Arc;
         favorites::clear_favorites_handler,
         uploads::upload_image_multipart_handler,
         uploads::upload_image_base64_handler,
+        notifications::handlers::list_notifications_handler,
+        notifications::handlers::unread_count_handler,
+        notifications::handlers::mark_read_handler,
+        notifications::handlers::mark_all_read_handler,
+        notifications::handlers::delete_notification_handler,
+        notifications::handlers::admin_create_notification_handler,
         business_rules::handlers::update_availability_handler,
         business_rules::handlers::get_availability_handler,
         business_rules::handlers::create_pricing_rule_handler,
@@ -115,6 +122,11 @@ use std::sync::Arc;
             business_rules::handlers::UpdatePrepTimeRequest,
             uploads::UploadImageResponse,
             uploads::Base64UploadRequest,
+            notifications::NotificationKind,
+            notifications::NotificationResponse,
+            notifications::NotificationListResponse,
+            notifications::UnreadCountResponse,
+            notifications::CreateNotificationRequest,
         )
     ),
     tags(
@@ -124,6 +136,7 @@ use std::sync::Arc;
         (name = "reviews", description = "Coffee ratings and tasting reviews"),
         (name = "favorites", description = "Persistent per-user favorite coffees"),
         (name = "uploads", description = "Admin Cloudinary image uploads"),
+        (name = "notifications", description = "Scalable per-user notification inbox and admin broadcasts"),
         (name = "business-rules", description = "Availability, dynamic pricing, loyalty, prep time, and metrics"),
         (name = "analytics", description = "Admin analytics: sales, popular coffees, revenue, and ratings")
     ),
@@ -169,6 +182,7 @@ pub struct AppState {
     pub order_service: orders::OrderService,
     pub order_items_repo: orders::OrderItemsRepository,
     pub business_rules_engine: Arc<business_rules::BusinessRulesEngine>,
+    pub notification_service: notifications::NotificationService,
 }
 
 /// Handler for POST /api/coffees
@@ -626,6 +640,7 @@ pub async fn create_router(
         rating_insights_controller,
     );
 
+    let notification_service = notifications::NotificationService::new(db.clone());
     let state = AppState { 
         db,
         auth_service,
@@ -634,6 +649,7 @@ pub async fn create_router(
         order_service,
         order_items_repo,
         business_rules_engine,
+        notification_service,
     };
 
     // Configure CORS with explicit allowed origins (comma-separated via CORS_ALLOWED_ORIGINS)
@@ -681,6 +697,7 @@ pub async fn create_router(
         .route("/api/business-rules/metrics", get(business_rules::handlers::get_metrics_handler))
         .route("/api/uploads/image", post(uploads::upload_image_multipart_handler))
         .route("/api/uploads/image/base64", post(uploads::upload_image_base64_handler))
+        .route("/api/admin/notifications", post(notifications::handlers::admin_create_notification_handler))
         .route_layer(from_fn(move |req, next| {
             let ts = token_service.clone();
             async move {
@@ -702,7 +719,12 @@ pub async fn create_router(
         .route("/api/favorites", get(favorites::list_favorites_handler))
         .route("/api/favorites", delete(favorites::clear_favorites_handler))
         .route("/api/favorites/:coffee_id", post(favorites::add_favorite_handler))
-        .route("/api/favorites/:coffee_id", delete(favorites::remove_favorite_handler));
+        .route("/api/favorites/:coffee_id", delete(favorites::remove_favorite_handler))
+        .route("/api/notifications", get(notifications::handlers::list_notifications_handler))
+        .route("/api/notifications/unread-count", get(notifications::handlers::unread_count_handler))
+        .route("/api/notifications/read-all", post(notifications::handlers::mark_all_read_handler))
+        .route("/api/notifications/:id/read", patch(notifications::handlers::mark_read_handler))
+        .route("/api/notifications/:id", delete(notifications::handlers::delete_notification_handler));
 
     // Create public routes (no authorization required)
     let public_routes = Router::new()
@@ -761,6 +783,12 @@ mod openapi_parity_tests {
             "/api/favorites/{coffee_id}",
             "/api/uploads/image",
             "/api/uploads/image/base64",
+            "/api/notifications",
+            "/api/notifications/unread-count",
+            "/api/notifications/read-all",
+            "/api/notifications/{id}/read",
+            "/api/notifications/{id}",
+            "/api/admin/notifications",
             "/api/business-rules/pricing",
             "/api/business-rules/loyalty-config",
             "/api/business-rules/metrics",
