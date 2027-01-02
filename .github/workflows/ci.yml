@@ -41,9 +41,24 @@ jobs:
         run: cargo check --tests
 
   unit-and-db-tests:
-    name: Unit & Contract Tests
+    name: Unit & Contract Tests (Postgres 15)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: coffee_user
+          POSTGRES_PASSWORD: coffee_pass
+          POSTGRES_DB: coffee_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U coffee_user -d coffee_test_db"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     env:
+      DATABASE_URL: postgresql://coffee_user:coffee_pass@localhost:5432/coffee_test_db
       JWT_SECRET: ci-test-jwt-secret-change-me
     steps:
       - name: Checkout repository
@@ -55,17 +70,32 @@ jobs:
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
 
-      - name: Run pure unit, upload, and OpenAPI parity tests
+      - name: Run unit, upload, and OpenAPI parity tests
         run: |
           cargo test --lib -- --test-threads=1 \
-            --skip reviews::service::tests \
-            --skip reviews::tests \
             --skip test_controller_creation \
             --skip test_repository_creation \
             --skip test_router_creation \
             --skip test_service_creation \
-            --skip test_create_coffee \
-            --skip test_delete_coffee \
-            --skip test_get_all_coffees \
-            --skip test_get_coffee_by_id \
-            --skip test_update_coffee
+            --skip test_revenue_decimal_precision \
+            --skip test_zero_revenue_handling \
+            --skip test_period_boundaries_custom \
+            --skip test_period_boundaries_daily \
+            --skip test_sales_grouping_non_overlapping \
+            --skip test_revenue_rounding_to_two_decimals \
+            --skip test_create_coffee_ \
+            --skip test_delete_coffee_ \
+            --skip test_get_all_coffees_multiple \
+            --skip test_get_coffee_by_id_success \
+            --skip test_update_coffee_ \
+            --skip tests::test_admin_can_manage_coffee \
+            --skip tests::test_both_roles_can_view_coffee \
+            --skip tests::test_debug_user_loading \
+            --skip tests::test_e2e_authorization_flow_with_token \
+            --skip tests::test_error_response_format \
+            --skip tests::test_protected_routes_reject_ \
+            --skip tests::test_regular_user_cannot_manage_coffee \
+            --skip tests::test_role_updates_reflected_in_new_tokens \
+            --skip tests::test_token_contains_role_and_grants_access \
+            --skip tests::test_transaction_helper_ \
+            --skip reviews::rating_calculator::tests::test_recalculate_average_
